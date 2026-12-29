@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>しゅわっとソーダ注ぎ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; overflow: hidden; background: #6b4423;
+    font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+    color: #173d24; user-select: none; -webkit-user-select: none;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  #stage { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: pointer; }
+
+  .hud {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 56px 0;
+    pointer-events: none; text-align: center;
+  }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .chip {
+    background: rgba(255, 252, 240, .9); border: 2px solid rgba(23, 101, 52, .35);
+    border-radius: 999px; padding: 3px 12px; font-weight: 900; font-size: 13px;
+    color: #166534; box-shadow: 0 2px 8px rgba(30,20,0,.28); min-height: 28px;
+    display: inline-flex; align-items: center;
+  }
+  .chip.done { background: #dcfce7; color: #15803d; border-color: #4ade80; }
+  .chip.now { background: #166534; color: #f0fdf4; border-color: #166534; }
+  #hint {
+    font-weight: 900; font-size: clamp(16px, 4.6vw, 24px); color: #fffdf2; white-space: nowrap;
+    text-shadow: 0 2px 0 rgba(20,70,35,.85), 0 4px 14px rgba(30,20,0,.55);
+    background: rgba(20,60,35,.38); border-radius: 18px; padding: 6px 16px 8px;
+    letter-spacing: .02em;
+  }
+  #hint small { display: block; font-size: 12.5px; font-weight: 700; margin-top: 1px; }
+
+  #soundBtn {
+    position: absolute; top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 6;
+    width: 42px; height: 42px; border-radius: 50%; border: 2px solid rgba(23,101,52,.4);
+    background: rgba(255,252,240,.92); font-size: 18px; cursor: pointer; line-height: 1;
+    box-shadow: 0 2px 8px rgba(30,20,0,.3);
+  }
+
+  #banner {
+    position: absolute; left: 50%; top: 14.5%; transform: translate(-50%, -8px) scale(.92);
+    z-index: 5; text-align: center; pointer-events: none; opacity: 0;
+    transition: opacity .18s ease, transform .22s cubic-bezier(.2,1.6,.4,1);
+    background: rgba(255,253,244,.95); border: 3px solid #22c55e; border-radius: 20px;
+    padding: 10px 26px 12px; box-shadow: 0 10px 30px rgba(20,40,10,.42); white-space: nowrap;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  #banner .word { font-size: clamp(22px, 6.5vw, 32px); font-weight: 900; color: #15803d; line-height: 1.15; }
+  #banner .detail { font-size: clamp(14px, 4vw, 17px); font-weight: 900; color: #365314; }
+  #banner .detail b { color: #ea580c; font-size: 1.25em; }
+
+  .controls {
+    position: absolute; left: 0; right: 0; z-index: 5;
+    bottom: calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    display: flex; justify-content: center; padding: 0 16px; pointer-events: none;
+  }
+  #mainBtn {
+    pointer-events: auto; border: none; cursor: pointer; min-height: 60px;
+    width: min(420px, 100%); border-radius: 999px; touch-action: none;
+    font-family: inherit; font-weight: 900; font-size: clamp(19px, 5.5vw, 23px);
+    color: #f0fdf4; letter-spacing: .04em;
+    background: linear-gradient(180deg, #22c55e, #16a34a 55%, #15803d);
+    box-shadow: 0 6px 0 #14532d, 0 14px 28px rgba(20,40,10,.45), inset 0 2px 0 rgba(255,255,255,.45);
+    transition: transform .06s ease, box-shadow .06s ease;
+  }
+  #mainBtn.pressing { transform: translateY(5px); box-shadow: 0 1px 0 #14532d, 0 8px 18px rgba(20,40,10,.45), inset 0 2px 0 rgba(255,255,255,.45); }
+  #mainBtn:disabled { opacity: .6; }
+
+  #result {
+    position: absolute; inset: 0; z-index: 8; display: none;
+    align-items: center; justify-content: center; padding: 18px;
+    background: rgba(18, 38, 20, .42);
+  }
+  #result.show { display: flex; }
+  .card {
+    width: min(400px, 100%); max-height: 92dvh; overflow-y: auto;
+    background: linear-gradient(180deg, #fffffa, #ecfdf3);
+    border: 3px solid #22c55e; border-radius: 26px; padding: 22px 22px 18px;
+    text-align: center; box-shadow: 0 24px 60px rgba(10,30,10,.55);
+    animation: pop .35s cubic-bezier(.2,1.5,.4,1);
+  }
+  @keyframes pop { from { transform: scale(.85) translateY(16px); opacity: 0; } }
+  .card .avg-label { font-weight: 900; color: #15803d; font-size: 14px; letter-spacing: .12em; }
+  .card .avg { font-size: clamp(52px, 15vw, 72px); font-weight: 900; line-height: 1.05; color: #16a34a; }
+  .card .avg span { font-size: .45em; }
+  .card .title {
+    display: inline-block; margin: 4px 0 12px; padding: 6px 20px; border-radius: 999px;
+    background: linear-gradient(180deg, #4ade80, #16a34a); color: #f0fdf4;
+    font-weight: 900; font-size: clamp(19px, 5.5vw, 24px);
+    box-shadow: 0 4px 14px rgba(22,163,74,.45), inset 0 2px 0 rgba(255,255,255,.5);
+  }
+  .rows { margin: 0 0 16px; padding: 0; list-style: none; }
+  .rows li {
+    display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px;
+    border-bottom: 2px dashed rgba(22,163,74,.35); font-weight: 900; color: #365314; font-size: 15px;
+  }
+  .rows li b { color: #ea580c; }
+  .shareBtn, .retryBtn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; min-height: 54px; border-radius: 999px; cursor: pointer;
+    font-family: inherit; font-weight: 900; font-size: 17px; text-decoration: none;
+  }
+  .shareBtn { background: #111; color: #fff; box-shadow: 0 5px 0 #000, 0 12px 24px rgba(0,0,0,.35); margin-bottom: 10px; }
+  .shareBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #000; }
+  .retryBtn {
+    background: linear-gradient(180deg, #4ade80, #22c55e); color: #052e16; border: none;
+    box-shadow: 0 5px 0 #15803d, 0 12px 24px rgba(22,163,74,.35);
+  }
+  .retryBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #15803d; }
+  .ofuse { margin-top: 14px; font-size: 12.5px; font-weight: 700; color: #4d7c0f; }
+  .ofuse a { color: #15803d; display: inline-block; padding: 6px 4px; }
+  @media (prefers-reduced-motion: reduce) { .card { animation: none; } #banner { transition: none; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" aria-label="しゅわっとソーダ注ぎ。長押しでソーダを注ぎ、泡のてっぺんを目標ラインに合わせるゲーム"></canvas>
+
+  <div class="hud">
+    <div class="chips" id="chips"></div>
+    <div id="hint">長押しで注いで、ラインで離す！<small>泡のてっぺんを目標ラインに合わせよう（全3杯）</small></div>
+  </div>
+  <button id="soundBtn" type="button" aria-label="音のオン・オフ">🔊</button>
+
+  <div id="banner" aria-live="polite">
+    <div class="word" id="bannerWord">完璧な泡！</div>
+    <div class="detail" id="bannerDetail"></div>
+  </div>
+
+  <div class="controls"><button id="mainBtn" type="button">🫧 長押しで注ぐ</button></div>
+
+  <div id="result" role="dialog" aria-label="結果">
+    <div class="card">
+      <div class="avg-label">3杯の平均</div>
+      <div class="avg" id="avgScore">0.0<span>%</span></div>
+      <div><span class="title" id="titleText">ソーダ注ぎ名人</span></div>
+      <ul class="rows" id="rows"></ul>
+      <a class="shareBtn" id="shareBtn" href="#" target="_blank" rel="noopener">𝕏 で結果をシェア</a>
+      <button class="retryBtn" id="retryBtn" type="button">もう一回 注ぐ</button>
+      <div class="ofuse">気に入ったら応援してね → <a href="https://ofuse.me/maki36" target="_blank" rel="noopener">OFUSEで応援</a></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+  var chipsEl = document.getElementById("chips");
+  var hintEl = document.getElementById("hint");
+  var bannerEl = document.getElementById("banner");
+  var bannerWord = document.getElementById("bannerWord");
+  var bannerDetail = document.getElementById("bannerDetail");
+  var mainBtn = document.getElementById("mainBtn");
+  var resultEl = document.getElementById("result");
+  var soundBtn = document.getElementById("soundBtn");
+
+  var W = 0, H = 0, DPR = 1, wood = null;
+  var cx = 0, glassTop = 0, glassBottom = 0, glassTopW = 0, glassBotW = 0, innerH = 0;
+
+  function layout() {
+    cx = W / 2;
+    glassTopW = Math.min(W * 0.54, 320, H * 0.42);
+    glassBotW = glassTopW * 0.80;
+    glassTop = H * 0.325;
+    glassBottom = H * 0.755;
+    innerH = (glassBottom - glassTop) * 0.94;
+  }
+  function levelY(frac) { return glassBottom - innerH * 0.045 - frac * innerH; }
+  function halfWAt(y) {
+    var t = (y - glassTop) / (glassBottom - glassTop);
+    return (glassTopW + (glassBotW - glassTopW) * Math.max(0, Math.min(1, t))) / 2;
+  }
+
+  // ---- procedural wood table ----
+  function makeWood() {
+    wood = document.createElement("canvas");
+    wood.width = Math.max(2, Math.round(W * DPR));
+    wood.height = Math.max(2, Math.round(H * DPR));
+    var g = wood.getContext("2d");
+    g.scale(DPR, DPR);
+    var base = g.createLinearGradient(0, 0, W * 0.3, H);
+    base.addColorStop(0, "#a9743c"); base.addColorStop(0.45, "#96632e"); base.addColorStop(1, "#7c4f22");
+    g.fillStyle = base; g.fillRect(0, 0, W, H);
+    var planks = Math.max(3, Math.round(W / 150)), pw = W / planks, seed = 11;
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    for (var p = 0; p < planks; p++) {
+      var x0 = p * pw, tone = (rnd() - 0.5) * 0.16;
+      g.fillStyle = tone > 0 ? "rgba(255,205,140," + tone + ")" : "rgba(50,25,5," + (-tone) + ")";
+      g.fillRect(x0, 0, pw, H);
+      for (var i = 0; i < 26; i++) {
+        var gx = x0 + rnd() * pw, dark = rnd() > 0.35;
+        g.strokeStyle = dark ? "rgba(74,42,14," + (0.07 + rnd() * 0.20) + ")" : "rgba(255,214,150," + (0.04 + rnd() * 0.11) + ")";
+        g.lineWidth = 0.6 + rnd() * 1.8;
+        var phase = rnd() * 10, wob = 1 + rnd() * 3.5, per = 200 + rnd() * 320;
+        g.beginPath();
+        for (var y = -10; y <= H + 10; y += 14) {
+          var xx = gx + Math.sin(y / per * Math.PI * 2 + phase) * wob;
+          if (y === -10) g.moveTo(xx, y); else g.lineTo(xx, y);
+        }
+        g.stroke();
+      }
+      if (rnd() > 0.45) {
+        var kx = x0 + pw * (0.25 + rnd() * 0.5), ky = rnd() * H;
+        for (var r = 13; r > 1; r -= 2.6) {
+          g.strokeStyle = "rgba(70,40,12," + (0.16 + (13 - r) * 0.03) + ")";
+          g.lineWidth = 1.6;
+          g.beginPath(); g.ellipse(kx, ky, r * 0.62, r * 1.25, 0.08, 0, Math.PI * 2); g.stroke();
+        }
+        g.fillStyle = "rgba(52,28,8,.75)";
+        g.beginPath(); g.ellipse(kx, ky, 2.6, 4.6, 0.08, 0, Math.PI * 2); g.fill();
+      }
+      g.fillStyle = "rgba(38,20,4,.55)"; g.fillRect(x0 - 1.2, 0, 2.4, H);
+      g.fillStyle = "rgba(255,220,165,.20)"; g.fillRect(x0 + 1.2, 0, 1.6, H);
+    }
+    var shaft = g.createLinearGradient(0, 0, W, H * 0.9);
+    shaft.addColorStop(0, "rgba(255,240,200,.32)");
+    shaft.addColorStop(0.4, "rgba(255,240,200,.09)");
+    shaft.addColorStop(0.75, "rgba(255,240,200,0)");
+    g.fillStyle = shaft;
+    g.beginPath();
+    g.moveTo(0, 0); g.lineTo(W * 0.62, 0); g.lineTo(W * 0.30, H); g.lineTo(0, H);
+    g.closePath(); g.fill();
+    var vg = g.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.55, Math.max(W, H) * 0.85);
+    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(30,15,2,.48)");
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    layout(); makeWood();
+  }
+  window.addEventListener("resize", resize);
+
+  // ---- game state ----
+  var ROUNDS = [
+    { rate: 0.27, surge: 0.028, tMin: 0.60, tMax: 0.78 },
+    { rate: 0.35, surge: 0.042, tMin: 0.54, tMax: 0.85 },
+    { rate: 0.45, surge: 0.056, tMin: 0.50, tMax: 0.88 }
+  ];
+  var state = "ready"; // ready | pouring | settling | judged | result
+  var round = 0, scores = [], target = 0.7;
+  var level = 0;        // liquid height fraction (1 = rim)
+  var foam = 0;         // foam thickness fraction on top of liquid
+  var settleT = 0, settleFrom = 0, overflow = false, spill = 0;
+  var bottleTilt = 0;   // 0 idle .. 1 pouring
+  var bubbles = [], drops = [], time = 0;
+  var ice = [
+    { dx: -0.20, s: 0.30, rot: 0.4, ph: 0.0 },
+    { dx: 0.16, s: 0.34, rot: -0.3, ph: 1.7 },
+    { dx: -0.05, s: 0.27, rot: 0.9, ph: 3.1 },
+    { dx: 0.30, s: 0.24, rot: 0.15, ph: 4.4 }
+  ];
+  var condensation = [];
+  for (var ci = 0; ci < 70; ci++) {
+    condensation.push({ fx: (Math.random() - 0.5) * 0.86, fy: Math.random(), r: 1 + Math.random() * 2.6, slide: Math.random() });
+  }
+
+  function total() { return level + foam; }
+
+  function renderChips() {
+    chipsEl.innerHTML = "";
+    for (var i = 0; i < 3; i++) {
+      var d = document.createElement("span");
+      d.className = "chip" + (scores[i] ? " done" : (i === round && state !== "result" ? " now" : ""));
+      d.textContent = (i + 1) + "杯目 " + (scores[i] ? scores[i].score.toFixed(1) + "%" : "—");
+      chipsEl.appendChild(d);
+    }
+  }
+
+  function startRound() {
+    var cfg = ROUNDS[round];
+    target = cfg.tMin + Math.random() * (cfg.tMax - cfg.tMin);
+    level = 0; foam = 0; overflow = false; spill = 0;
+    bubbles = []; drops = [];
+    state = "ready";
+    bannerEl.classList.remove("show");
+    hintEl.innerHTML = "長押しで注いで、ラインで離す！<small>" + (round + 1) + "杯目" +
+      (round === 2 ? "・勢いが強い！離した後も泡が膨らむよ" : round === 1 ? "・少し速く注がれるよ" : "・泡のてっぺんを目標ラインへ") + "</small>";
+    mainBtn.textContent = "🫧 長押しで注ぐ";
+    mainBtn.disabled = false;
+    mainBtn.classList.remove("pressing");
+    renderChips();
+  }
+
+  function resetGame() {
+    round = 0; scores = [];
+    resultEl.classList.remove("show");
+    startRound();
+  }
+
+  // ---- sound: fizz while pouring ----
+  var audio = null, soundOn = true, fizzGain = null;
+  function ensureAudio() {
+    if (!audio) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audio = new AC();
+      var len = audio.sampleRate * 2;
+      var buf = audio.createBuffer(1, len, audio.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      var src = audio.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      var filter = audio.createBiquadFilter();
+      filter.type = "highpass"; filter.frequency.value = 2800;
+      fizzGain = audio.createGain(); fizzGain.gain.value = 0;
+      src.connect(filter); filter.connect(fizzGain); fizzGain.connect(audio.destination);
+      src.start();
+    }
+    if (audio.state === "suspended") audio.resume();
+  }
+  function setFizz(v) {
+    if (fizzGain && audio) {
+      fizzGain.gain.setTargetAtTime(soundOn ? v : 0, audio.currentTime, 0.06);
+    }
+  }
+  function pop() {
+    if (!soundOn || !audio) return;
+    var t = audio.currentTime;
+    var osc = audio.createOscillator(), gain = audio.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(660, t);
+    osc.frequency.exponentialRampToValueAtTime(990, t + 0.12);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    osc.connect(gain); gain.connect(audio.destination);
+    osc.start(t); osc.stop(t + 0.4);
+  }
+  soundBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    soundOn = !soundOn;
+    soundBtn.textContent = soundOn ? "🔊" : "🔇";
+    if (!soundOn) setFizz(0); else ensureAudio();
+  });
+
+  // ---- pour control ----
+  function startPour() {
+    if (state !== "ready") return;
+    ensureAudio();
+    state = "pouring";
+    mainBtn.classList.add("pressing");
+    mainBtn.textContent = "注いでる…離して止める！";
+    hintEl.innerHTML = "しゅわしゅわ…<small>ラインに来たら離す！</small>";
+    setFizz(0.14);
+  }
+  function stopPour() {
+    if (state !== "pouring") return;
+    mainBtn.classList.remove("pressing");
+    setFizz(0.035);
+    if (total() < 0.0035 && !overflow) {
+      // accidental tap: not counted, try again
+      state = "ready"; level = 0; foam = 0;
+      mainBtn.textContent = "🫧 長押しで注ぐ";
+      hintEl.innerHTML = "長押しで注いで、ラインで離す！<small>押し続けている間だけ注がれるよ</small>";
+      setFizz(0);
+      return;
+    }
+    state = "settling";
+    settleT = 0;
+    settleFrom = foam;
+    mainBtn.disabled = true;
+    mainBtn.textContent = "泡が膨らんでる…";
+    hintEl.innerHTML = "泡がふくらむ…<small>どうなる！？</small>";
+  }
+
+  function judge() {
+    state = "judged";
+    setFizz(0);
+    var diff = (total() - target) * 100; // percentage points, + over / - under
+    var score = Math.max(0, Math.min(100, 100 - Math.abs(diff) * 4.2));
+    if (overflow) score = Math.min(score, Math.max(0, 45 - (total() - 1) * 260));
+    scores[round] = { diff: diff, score: score, overflow: overflow };
+    var word = overflow ? "あふれた！" :
+      Math.abs(diff) <= 1.2 ? "完璧な泡！" :
+      Math.abs(diff) <= 3 ? "ほぼライン！" :
+      Math.abs(diff) <= 6 ? "いい注ぎ！" :
+      Math.abs(diff) <= 12 ? (diff > 0 ? "ちょい多め" : "ちょい少なめ") :
+      (diff > 0 ? "注ぎすぎ！" : "足りない！");
+    bannerWord.textContent = word;
+    bannerDetail.innerHTML = "ラインとの差 " + (diff >= 0 ? "+" : "") + diff.toFixed(1) + "% ・ <b>" + score.toFixed(1) + "%</b>";
+    bannerEl.classList.add("show");
+    if (!overflow && Math.abs(diff) <= 3) pop();
+    hintEl.innerHTML = "&nbsp;<small>&nbsp;</small>";
+    mainBtn.disabled = false;
+    mainBtn.textContent = round < 2 ? "次のグラスへ →" : "結果を見る 🎉";
+    renderChips();
+  }
+
+  function titleFor(avg) {
+    if (avg >= 95) return "神の泡さばき";
+    if (avg >= 90) return "ソーダ注ぎ名人";
+    if (avg >= 80) return "泡の魔術師";
+    if (avg >= 65) return "しゅわしゅわ見習い";
+    if (avg >= 45) return "炭酸修行中";
+    return "泡の大冒険家";
+  }
+
+  function showResult() {
+    state = "result";
+    bannerEl.classList.remove("show");
+    var avg = scores.reduce(function (s, r) { return s + r.score; }, 0) / 3;
+    var title = titleFor(avg);
+    document.getElementById("avgScore").innerHTML = avg.toFixed(1) + "<span>%</span>";
+    document.getElementById("titleText").textContent = title;
+    var rows = document.getElementById("rows");
+    rows.innerHTML = "";
+    scores.forEach(function (r, i) {
+      var li = document.createElement("li");
+      li.innerHTML = "<span>" + (i + 1) + "杯目（差 " + (r.diff >= 0 ? "+" : "") + r.diff.toFixed(1) + "%" +
+        (r.overflow ? "・あふれた" : "") + "）</span><b>" + r.score.toFixed(1) + "%</b>";
+      rows.appendChild(li);
+    });
+    var text = "しゅわっとソーダ注ぎで平均" + avg.toFixed(1) + "%！称号「" + title + "」🫧\n" +
+      scores.map(function (r, i) {
+        return (i + 1) + "杯目 " + r.score.toFixed(1) + "%（差" + (r.diff >= 0 ? "+" : "") + r.diff.toFixed(1) + "%）";
+      }).join(" / ") + "\n#しゅわっとソーダ注ぎ";
+    document.getElementById("shareBtn").href =
+      "https://x.com/intent/post?text=" + encodeURIComponent(text);
+    resultEl.classList.add("show");
+    renderChips();
+  }
+
+  function advance() {
+    if (round < 2) { round++; startRound(); }
+    else showResult();
+  }
+
+  // press & hold on button or canvas; click-through advances after judging
+  function pressDown(e) {
+    if (state === "judged") { advance(); return; }
+    if (state === "ready") { e.preventDefault(); startPour(); }
+  }
+  function pressUp() { if (state === "pouring") stopPour(); }
+  mainBtn.addEventListener("pointerdown", pressDown);
+  canvas.addEventListener("pointerdown", pressDown);
+  window.addEventListener("pointerup", pressUp);
+  window.addEventListener("pointercancel", pressUp);
+  window.addEventListener("blur", pressUp);
+  canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  mainBtn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  document.getElementById("retryBtn").addEventListener("click", resetGame);
+  window.addEventListener("keydown", function (e) {
+    if (e.code !== "Space") return;
+    if (state === "result") return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (state === "judged") advance();
+    else startPour();
+  });
+  window.addEventListener("keyup", function (e) {
+    if (e.code === "Space") pressUp();
+  });
+
+  // ---- drawing helpers ----
+  function ellipse(x, y, rx, ry) {
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  }
+  function glassPath(inset) {
+    var tw = glassTopW / 2 - inset, bw = glassBotW / 2 - inset * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(cx - tw, glassTop);
+    ctx.lineTo(cx - bw, glassBottom - glassTopW * 0.045);
+    ctx.quadraticCurveTo(cx - bw, glassBottom, cx - bw + glassTopW * 0.07, glassBottom);
+    ctx.lineTo(cx + bw - glassTopW * 0.07, glassBottom);
+    ctx.quadraticCurveTo(cx + bw, glassBottom, cx + bw, glassBottom - glassTopW * 0.045);
+    ctx.lineTo(cx + tw, glassTop);
+    ctx.closePath();
+  }
+
+  function drawCoasterAndShadow() {
+    ctx.save();
+    ctx.shadowColor = "rgba(30,15,0,.5)"; ctx.shadowBlur = 20; ctx.shadowOffsetY = 8;
+    var cg = ctx.createRadialGradient(cx - 30, glassBottom + 6, 10, cx, glassBottom + 14, glassTopW * 0.72);
+    cg.addColorStop(0, "#f3e2c2"); cg.addColorStop(0.8, "#dfc491"); cg.addColorStop(1, "#c4a165");
+    ctx.fillStyle = cg;
+    ellipse(cx, glassBottom + glassTopW * 0.055, glassTopW * 0.68, glassTopW * 0.20); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(150,110,55,.6)"; ctx.lineWidth = 2; ctx.setLineDash([4, 6]);
+    ellipse(cx, glassBottom + glassTopW * 0.055, glassTopW * 0.60, glassTopW * 0.17); ctx.stroke();
+    ctx.setLineDash([]);
+    // spill puddle
+    if (spill > 0.01) {
+      var pg = ctx.createRadialGradient(cx, glassBottom + 16, 4, cx, glassBottom + 18, glassTopW * 0.85 * spill);
+      pg.addColorStop(0, "rgba(120,220,170,.75)");
+      pg.addColorStop(0.7, "rgba(40,180,110,.55)");
+      pg.addColorStop(1, "rgba(30,160,95,.18)");
+      ctx.fillStyle = pg;
+      ellipse(cx + glassTopW * 0.08, glassBottom + glassTopW * 0.075, glassTopW * 0.85 * spill, glassTopW * 0.24 * spill);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.55)";
+      ellipse(cx - glassTopW * 0.3 * spill, glassBottom + glassTopW * 0.05, glassTopW * 0.16 * spill, glassTopW * 0.035 * spill);
+      ctx.fill();
+    }
+  }
+
+  function drawSodaAndFoam() {
+    var surfY = levelY(level);
+    var foamTopY = levelY(Math.min(total(), 1.14));
+    ctx.save();
+    glassPath(glassTopW * 0.018);
+    ctx.clip();
+    // liquid body
+    if (level > 0.001) {
+    var lg = ctx.createLinearGradient(0, surfY, 0, glassBottom);
+    lg.addColorStop(0, "#5eead4");
+    lg.addColorStop(0.18, "#2dd4a7");
+    lg.addColorStop(0.55, "#10b981");
+    lg.addColorStop(1, "#047857");
+    ctx.fillStyle = lg;
+    ctx.fillRect(cx - glassTopW / 2, surfY, glassTopW, glassBottom - surfY + 4);
+    // depth shading at edges
+    var eg = ctx.createLinearGradient(cx - glassTopW / 2, 0, cx + glassTopW / 2, 0);
+    eg.addColorStop(0, "rgba(4,60,40,.5)");
+    eg.addColorStop(0.16, "rgba(4,60,40,0)");
+    eg.addColorStop(0.5, "rgba(255,255,255,.14)");
+    eg.addColorStop(0.84, "rgba(4,60,40,0)");
+    eg.addColorStop(1, "rgba(4,60,40,.5)");
+    ctx.fillStyle = eg;
+    ctx.fillRect(cx - glassTopW / 2, surfY, glassTopW, glassBottom - surfY + 4);
+    }
+    // rising bubbles
+    bubbles.forEach(function (b) {
+      ctx.strokeStyle = "rgba(255,255,255,.75)";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,.35)";
+      ctx.beginPath(); ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.35, 0, Math.PI * 2); ctx.fill();
+    });
+    // ice cubes (float up with the soda)
+    ice.forEach(function (cube, i) {
+      var s = glassTopW * cube.s;
+      var restY = glassBottom - s * 0.62 - (i % 2) * s * 0.55;
+      var floatY = surfY + s * 0.30;
+      var y = Math.min(restY, Math.max(floatY, glassTop + s * 0.5));
+      if (level < 0.04) y = restY;
+      y += Math.sin(time * 1.6 + cube.ph) * 2 * Math.min(1, level * 3);
+      var x = cx + cube.dx * glassTopW + Math.sin(time * 0.9 + cube.ph) * 2;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(cube.rot + Math.sin(time * 0.7 + cube.ph) * 0.05);
+      var ig = ctx.createLinearGradient(-s / 2, -s / 2, s / 2, s / 2);
+      ig.addColorStop(0, "rgba(255,255,255,.92)");
+      ig.addColorStop(0.45, "rgba(205,240,250,.72)");
+      ig.addColorStop(1, "rgba(150,210,235,.62)");
+      ctx.fillStyle = ig;
+      var r = s * 0.20;
+      ctx.beginPath();
+      ctx.roundRect(-s / 2, -s / 2, s, s, r);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.95)"; ctx.lineWidth = 1.6; ctx.stroke();
+      // facet lines + inner cracks
+      ctx.strokeStyle = "rgba(140,200,230,.7)"; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-s / 2 + r, -s * 0.18); ctx.lineTo(-s * 0.05, -s * 0.02); ctx.lineTo(s * 0.22, -s / 2 + r);
+      ctx.moveTo(-s * 0.05, -s * 0.02); ctx.lineTo(s * 0.10, s * 0.30);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,.95)";
+      ellipse(-s * 0.26, -s * 0.30, s * 0.13, s * 0.07); ctx.fill();
+      ctx.restore();
+    });
+    // foam head: frothy band with bumpy top
+    if (foam > 0.002) {
+      var fh = Math.max(4, surfY - foamTopY);
+      var fg = ctx.createLinearGradient(0, foamTopY, 0, surfY + 6);
+      fg.addColorStop(0, "#ffffff");
+      fg.addColorStop(0.55, "#f2fdf4");
+      fg.addColorStop(1, "rgba(205,250,225,.92)");
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      var hw = halfWAt(Math.max(glassTop, foamTopY)) - glassTopW * 0.018;
+      ctx.moveTo(cx - hw, surfY + 4);
+      ctx.lineTo(cx - hw, foamTopY + fh * 0.35);
+      var bumps = 9;
+      for (var i = 0; i <= bumps; i++) {
+        var bx = cx - hw + (2 * hw) * i / bumps;
+        var by = foamTopY + Math.sin(i * 2.4 + time * 3) * fh * 0.10 + (i % 2) * fh * 0.07;
+        ctx.quadraticCurveTo(bx - hw / bumps, by - fh * 0.30, bx, by);
+      }
+      ctx.lineTo(cx + hw, surfY + 4);
+      ctx.closePath(); ctx.fill();
+      // foam bubble circles
+      for (var j = 0; j < 26; j++) {
+        var seedv = Math.sin(j * 127.1) * 43758.5453;
+        var fx = cx + ((seedv - Math.floor(seedv)) - 0.5) * 2 * hw * 0.92;
+        var fy = foamTopY + fh * (0.15 + ((Math.sin(j * 311.7) * 12543.2) % 1 + 1) % 1 * 0.75);
+        var fr = 2 + ((j * 37) % 10) / 10 * fh * 0.16;
+        ctx.strokeStyle = "rgba(170,225,195,.85)"; ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.arc(fx, fy, fr, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,.8)";
+        ctx.beginPath(); ctx.arc(fx - fr * 0.3, fy - fr * 0.3, fr * 0.32, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // overflow foam spilling over the rim
+    if (overflow && spill > 0.02) {
+      ctx.save();
+      ctx.fillStyle = "rgba(250,255,250,.96)";
+      var rimHW = glassTopW / 2;
+      // cap over rim
+      ctx.beginPath();
+      ctx.moveTo(cx - rimHW - 6, glassTop + 8);
+      ctx.quadraticCurveTo(cx - rimHW * 0.5, glassTop - 20 * spill, cx, glassTop - 14 * spill);
+      ctx.quadraticCurveTo(cx + rimHW * 0.5, glassTop - 22 * spill, cx + rimHW + 6, glassTop + 8);
+      ctx.quadraticCurveTo(cx + rimHW * 0.4, glassTop + 18, cx, glassTop + 14);
+      ctx.quadraticCurveTo(cx - rimHW * 0.4, glassTop + 18, cx - rimHW - 6, glassTop + 8);
+      ctx.closePath(); ctx.fill();
+      // drips down both sides
+      [-1, 1].forEach(function (side, si) {
+        for (var d = 0; d < 3; d++) {
+          var dxp = cx + side * (rimHW - 4 - d * glassTopW * 0.10);
+          var len = (glassBottom - glassTop) * spill * (0.34 + d * 0.17 + si * 0.06);
+          var dw = glassTopW * (0.045 - d * 0.008);
+          ctx.beginPath();
+          ctx.moveTo(dxp - dw, glassTop + 4);
+          ctx.quadraticCurveTo(dxp - dw, glassTop + len, dxp, glassTop + len + dw * 1.6);
+          ctx.quadraticCurveTo(dxp + dw, glassTop + len, dxp + dw, glassTop + 4);
+          ctx.closePath(); ctx.fill();
+        }
+      });
+      ctx.restore();
+    }
+  }
+
+  function drawGlassFront() {
+    // straw (behind front wall, above rim)
+    ctx.save();
+    ctx.translate(cx + glassTopW * 0.30, glassTop + 6);
+    ctx.rotate(0.20);
+    var sw = glassTopW * 0.058, sh = (glassBottom - glassTop) * 0.34;
+    ctx.beginPath(); ctx.roundRect(-sw / 2, -sh, sw, sh + (glassBottom - glassTop) * 0.78, sw / 2); ctx.clip();
+    ctx.fillStyle = "#fff7ed"; ctx.fillRect(-sw / 2, -sh, sw, sh * 4.5);
+    ctx.fillStyle = "#f43f5e";
+    for (var i = -2; i < 18; i++) {
+      ctx.save();
+      ctx.translate(0, -sh + i * sw * 1.7);
+      ctx.rotate(-0.5);
+      ctx.fillRect(-sw, 0, sw * 2, sw * 0.85);
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.translate(cx + glassTopW * 0.30, glassTop + 6);
+    ctx.rotate(0.20);
+    ctx.strokeStyle = "rgba(190,60,80,.5)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.roundRect(-sw / 2, -sh, sw, sh + (glassBottom - glassTop) * 0.78, sw / 2); ctx.stroke();
+    ctx.restore();
+
+    // glass walls
+    ctx.save();
+    glassPath(0);
+    var wg = ctx.createLinearGradient(cx - glassTopW / 2, 0, cx + glassTopW / 2, 0);
+    wg.addColorStop(0, "rgba(220,245,250,.34)");
+    wg.addColorStop(0.14, "rgba(255,255,255,.05)");
+    wg.addColorStop(0.5, "rgba(255,255,255,0)");
+    wg.addColorStop(0.86, "rgba(255,255,255,.06)");
+    wg.addColorStop(1, "rgba(200,235,245,.34)");
+    ctx.fillStyle = wg; ctx.fill();
+    ctx.strokeStyle = "rgba(240,252,255,.9)"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = "rgba(120,170,190,.45)"; ctx.lineWidth = 1.4;
+    glassPath(5); ctx.stroke();
+    ctx.restore();
+    // thick base
+    ctx.save();
+    glassPath(0); ctx.clip();
+    var bg2 = ctx.createLinearGradient(0, glassBottom - glassTopW * 0.11, 0, glassBottom);
+    bg2.addColorStop(0, "rgba(230,250,255,.12)");
+    bg2.addColorStop(1, "rgba(190,230,240,.55)");
+    ctx.fillStyle = bg2;
+    ctx.fillRect(cx - glassTopW / 2, glassBottom - glassTopW * 0.11, glassTopW, glassTopW * 0.11);
+    ctx.restore();
+    // rim ellipse
+    ctx.strokeStyle = "rgba(245,253,255,.95)"; ctx.lineWidth = 3.5;
+    ellipse(cx, glassTop, glassTopW / 2, glassTopW * 0.055); ctx.stroke();
+    ctx.strokeStyle = "rgba(140,190,205,.55)"; ctx.lineWidth = 1.5;
+    ellipse(cx, glassTop + 2, glassTopW / 2 - 4, glassTopW * 0.048); ctx.stroke();
+    // vertical highlight streaks
+    ctx.save();
+    glassPath(2); ctx.clip();
+    ctx.fillStyle = "rgba(255,255,255,.26)";
+    ctx.beginPath();
+    ctx.roundRect(cx - glassTopW * 0.40, glassTop + 14, glassTopW * 0.038, (glassBottom - glassTop) * 0.78, 12);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.15)";
+    ctx.beginPath();
+    ctx.roundRect(cx + glassTopW * 0.36, glassTop + 20, glassTopW * 0.035, (glassBottom - glassTop) * 0.62, 9);
+    ctx.fill();
+    // condensation droplets (more as soda fills)
+    var show = Math.floor(condensation.length * Math.min(1, level * 1.6));
+    for (var i = 0; i < show; i++) {
+      var c = condensation[i];
+      var y = glassTop + 16 + ((c.fy + time * 0.004 * c.slide) % 1) * (glassBottom - glassTop - 40);
+      var x = cx + c.fx * halfWAt(y) * 1.72;
+      var dg = ctx.createRadialGradient(x - c.r * 0.35, y - c.r * 0.35, 0.4, x, y, c.r);
+      dg.addColorStop(0, "rgba(255,255,255,.95)");
+      dg.addColorStop(0.6, "rgba(210,240,250,.45)");
+      dg.addColorStop(1, "rgba(170,215,235,.25)");
+      ctx.fillStyle = dg;
+      ellipse(x, y, c.r, c.r * 1.25); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawTarget() {
+    var ty = levelY(target);
+    var hw = halfWAt(ty);
+    ctx.save();
+    // line across + extending out with flag
+    ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 3.5; ctx.setLineDash([9, 6]);
+    ctx.shadowColor = "rgba(60,30,0,.45)"; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - hw - 26, ty); ctx.lineTo(cx + hw + 26, ty);
+    ctx.stroke();
+    ctx.setLineDash([]); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    // flag label on the right
+    var label = "目標ライン";
+    ctx.font = "900 13px 'Zen Maru Gothic', sans-serif";
+    var tw = ctx.measureText(label).width + 18;
+    var fx = Math.min(W - tw - 8, cx + hw + 30);
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath(); ctx.roundRect(fx, ty - 14, tw, 28, 14); ctx.fill();
+    ctx.fillStyle = "#fffbeb";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, fx + tw / 2, ty + 1);
+    // small triangle pointer
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.moveTo(cx - hw - 34, ty - 8); ctx.lineTo(cx - hw - 20, ty); ctx.lineTo(cx - hw - 34, ty + 8);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBottleAndStream() {
+    var mouthX = cx - glassTopW * 0.30;
+    var mouthY = glassTop - H * 0.062;
+    // stream while pouring
+    if (state === "pouring") {
+      var surfY = levelY(Math.min(total(), 1.05));
+      var landX = cx - glassTopW * 0.02;
+      ctx.save();
+      var sg = ctx.createLinearGradient(mouthX, mouthY, landX, surfY);
+      sg.addColorStop(0, "rgba(190,250,225,.95)");
+      sg.addColorStop(0.5, "rgba(80,220,175,.85)");
+      sg.addColorStop(1, "rgba(30,190,130,.8)");
+      ctx.strokeStyle = sg;
+      ctx.lineCap = "round";
+      var wob = Math.sin(time * 40) * 1.6;
+      ctx.lineWidth = glassTopW * 0.045;
+      ctx.beginPath();
+      ctx.moveTo(mouthX, mouthY);
+      ctx.quadraticCurveTo(mouthX + glassTopW * 0.16, mouthY + (surfY - mouthY) * 0.42, landX + wob, surfY);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,.65)";
+      ctx.lineWidth = glassTopW * 0.016;
+      ctx.beginPath();
+      ctx.moveTo(mouthX - 2, mouthY);
+      ctx.quadraticCurveTo(mouthX + glassTopW * 0.15, mouthY + (surfY - mouthY) * 0.42, landX + wob - 2, surfY);
+      ctx.stroke();
+      // splash crown where stream lands
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      for (var i = 0; i < 7; i++) {
+        var a = Math.PI * (0.15 + i * 0.12) + Math.sin(time * 22 + i) * 0.14;
+        var rr = glassTopW * (0.05 + (i % 3) * 0.022);
+        ellipse(landX + Math.cos(a) * rr * 1.5, surfY - Math.abs(Math.sin(a)) * rr, 2.6, 3.6);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    // bottle, tilted from the mouth
+    ctx.save();
+    ctx.translate(mouthX, mouthY);
+    var tilt = -0.62 - bottleTilt * 0.55; // radians from vertical, leaning left-up
+    ctx.rotate(tilt);
+    var bw = glassTopW * 0.32, bh = glassTopW * 0.80;
+    // body extends upward (-y) from mouth: neck, shoulder, body
+    var bg = ctx.createLinearGradient(-bw / 2, 0, bw / 2, 0);
+    bg.addColorStop(0, "rgba(10,90,60,.92)");
+    bg.addColorStop(0.25, "rgba(35,170,110,.88)");
+    bg.addColorStop(0.48, "rgba(150,240,200,.82)");
+    bg.addColorStop(0.72, "rgba(25,150,95,.88)");
+    bg.addColorStop(1, "rgba(6,70,45,.94)");
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.17, 0);
+    ctx.lineTo(-bw * 0.17, -bh * 0.16);
+    ctx.bezierCurveTo(-bw * 0.17, -bh * 0.34, -bw / 2, -bh * 0.38, -bw / 2, -bh * 0.55);
+    ctx.lineTo(-bw / 2, -bh * 0.94);
+    ctx.quadraticCurveTo(-bw / 2, -bh, -bw * 0.36, -bh);
+    ctx.lineTo(bw * 0.36, -bh);
+    ctx.quadraticCurveTo(bw / 2, -bh, bw / 2, -bh * 0.94);
+    ctx.lineTo(bw / 2, -bh * 0.55);
+    ctx.bezierCurveTo(bw / 2, -bh * 0.38, bw * 0.17, -bh * 0.34, bw * 0.17, -bh * 0.16);
+    ctx.lineTo(bw * 0.17, 0);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(220,255,240,.55)"; ctx.lineWidth = 1.6; ctx.stroke();
+    // soda inside bottle (level drops as you pour this glass)
+    ctx.save(); ctx.clip();
+    var remain = Math.max(0.25, 1 - level * 0.55);
+    ctx.fillStyle = "rgba(16,185,129,.55)";
+    ctx.fillRect(-bw / 2, -bh * remain, bw, bh * remain);
+    // bubbles in bottle
+    ctx.fillStyle = "rgba(255,255,255,.65)";
+    for (var i = 0; i < 16; i++) {
+      var bx = Math.sin(i * 53.7) * bw * 0.36;
+      var by = -((i * 37 + time * 46) % (bh * 0.9));
+      ctx.beginPath(); ctx.arc(bx, by, 1.6 + (i % 3), 0, Math.PI * 2); ctx.fill();
+    }
+    // label band (plain cream, no brand)
+    ctx.fillStyle = "rgba(255,250,235,.94)";
+    ctx.fillRect(-bw / 2, -bh * 0.78, bw, bh * 0.20);
+    ctx.fillStyle = "#16a34a";
+    ctx.font = "900 " + Math.round(bw * 0.30) + "px 'Zen Maru Gothic', sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("ソーダ", 0, -bh * 0.68);
+    ctx.fillStyle = "rgba(255,255,255,.5)";
+    ctx.beginPath(); ctx.roundRect(-bw * 0.40, -bh * 0.96, bw * 0.13, bh * 0.62, 8); ctx.fill();
+    ctx.restore();
+    // mouth ring
+    ctx.fillStyle = "rgba(215,250,235,.95)";
+    ellipse(0, 0, bw * 0.19, bw * 0.075); ctx.fill();
+    ctx.fillStyle = "rgba(10,90,60,.9)";
+    ellipse(0, 0, bw * 0.135, bw * 0.05); ctx.fill();
+    ctx.restore();
+  }
+
+  // ---- main loop ----
+  var last = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.033, (now - last) / 1000);
+    last = now;
+    time += dt;
+    var cfg = ROUNDS[round];
+
+    bottleTilt += ((state === "pouring" ? 1 : 0) - bottleTilt) * Math.min(1, dt * 7);
+
+    if (state === "pouring") {
+      level += cfg.rate * dt;
+      // foam builds up while pouring
+      foam += (0.085 - foam) * Math.min(1, dt * 2.6);
+      if (total() >= 1.02) {
+        overflow = true;
+        stopPour();
+      }
+    } else if (state === "settling") {
+      settleT += dt;
+      var k = Math.min(1, settleT / 0.95);
+      var ease = 1 - Math.pow(1 - k, 3);
+      foam = settleFrom + cfg.surge * ease;
+      if (total() >= 1.0) overflow = true;
+      if (k >= 1) judge();
+    }
+    if (overflow && spill < 1) spill = Math.min(1, spill + dt * 0.85);
+
+    // bubbles inside soda
+    var spawnRate = state === "pouring" ? 90 : level > 0.02 ? 14 : 0;
+    if (Math.random() < spawnRate * dt && level > 0.02) {
+      var sy = levelY(level);
+      bubbles.push({
+        x: cx + (Math.random() - 0.5) * glassBotW * 0.86,
+        y: glassBottom - 8 - Math.random() * 20,
+        r: 1 + Math.random() * 3.2,
+        v: 46 + Math.random() * 95
+      });
+      if (bubbles.length > 130) bubbles.shift();
+    }
+    bubbles = bubbles.filter(function (b) { return b.y > levelY(level) + 3; });
+    bubbles.forEach(function (b) {
+      b.y -= b.v * dt * (state === "pouring" ? 1.5 : 1);
+      b.x += Math.sin(time * 6 + b.y * 0.05) * 9 * dt;
+    });
+    // overflow drips particles
+    if (overflow && spill < 1 && Math.random() < 0.5) {
+      drops.push({
+        x: cx + (Math.random() > 0.5 ? 1 : -1) * glassTopW * (0.42 + Math.random() * 0.1),
+        y: glassTop + 10, vy: 30, r: 2 + Math.random() * 3
+      });
+    }
+    drops = drops.filter(function (d) { return d.y < glassBottom + 22; });
+    drops.forEach(function (d) { d.vy += 900 * dt; d.y += d.vy * dt; });
+
+    // ---- render ----
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (wood) ctx.drawImage(wood, 0, 0, W, H);
+    drawCoasterAndShadow();
+    drawSodaAndFoam();
+    drawTarget();
+    drawGlassFront();
+    drawBottleAndStream();
+    drops.forEach(function (d) {
+      ctx.fillStyle = "rgba(240,255,248,.92)";
+      ellipse(d.x, d.y, d.r, d.r * 1.3); ctx.fill();
+    });
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  resetGame();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
