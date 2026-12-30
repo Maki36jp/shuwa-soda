@@ -121,6 +121,14 @@
     box-shadow: 0 5px 0 #15803d, 0 12px 24px rgba(22,163,74,.35);
   }
   .retryBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #15803d; }
+  .rankBox{margin-top:14px;text-align:left;background:#f0fdf4;border:2px solid #bbf7d0;border-radius:14px;padding:10px 12px}
+  .rankBox h3{margin:0 0 8px;font-size:15px;color:#166534}
+  .rankRow{display:flex;gap:6px}
+  .rankRow input{flex:1;min-width:0;padding:9px;border:2px solid #86efac;border-radius:10px;font-size:15px}
+  .rankRow button{padding:9px 12px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:800;cursor:pointer}
+  .rankRow button:disabled{opacity:.55}
+  #rankList{margin:8px 0 0;padding-left:22px;font-size:13.5px;line-height:1.7;color:#14532d}
+  #rankMsg{font-size:12.5px;color:#15803d;margin-top:6px;min-height:1em}
   .ofuse { margin-top: 14px; font-size: 12.5px; font-weight: 700; color: #4d7c0f; }
   .ofuse a { color: #15803d; display: inline-block; padding: 6px 4px; }
   @media (prefers-reduced-motion: reduce) { .card { animation: none; } #banner { transition: none; } }
@@ -149,6 +157,12 @@
       <div class="avg" id="avgScore">0.0<span>%</span></div>
       <div><span class="title" id="titleText">ソーダ注ぎ名人</span></div>
       <ul class="rows" id="rows"></ul>
+      <div class="rankBox">
+        <h3>🏆 みんなのランキング TOP10</h3>
+        <div class="rankRow"><input id="rankName" maxlength="16" placeholder="名前（16文字まで）" autocomplete="nickname"><button id="rankSubmit" type="button">登録</button></div>
+        <div id="rankMsg"></div>
+        <ol id="rankList"></ol>
+      </div>
       <a class="shareBtn" id="shareBtn" href="#" target="_blank" rel="noopener">𝕏 で結果をシェア</a>
       <button class="retryBtn" id="retryBtn" type="button">もう一回 注ぐ</button>
       <div class="ofuse">気に入ったら応援してね → <a href="https://ofuse.me/maki36" target="_blank" rel="noopener">OFUSEで応援</a></div>
@@ -415,6 +429,39 @@
     return "泡の大冒険家";
   }
 
+
+  // ---- shared ranking (Cloudflare Workers + D1) ----
+  var RANK_API = "https://maki36-ranking.maiki-kakiuchi210306.workers.dev/scores";
+  var rankSubmitted = false, lastAvg = 0;
+  function renderRank(scores) {
+    var ol = document.getElementById("rankList"); ol.innerHTML = "";
+    if (!scores || !scores.length) { var li=document.createElement("li"); li.textContent="まだ記録なし。1位を取ろう！"; ol.appendChild(li); return; }
+    scores.forEach(function (r) {
+      var li = document.createElement("li");
+      var name = document.createElement("span"); name.textContent = r.name; // textContent: no HTML injection
+      var sc = document.createElement("b"); sc.textContent = " " + (r.score/10).toFixed(1) + "%";
+      li.appendChild(name); li.appendChild(sc); ol.appendChild(li);
+    });
+  }
+  function loadRank() {
+    fetch(RANK_API + "?game=shuwa-soda&limit=10").then(function(r){return r.json();})
+      .then(function(d){ renderRank(d.scores); })
+      .catch(function(){ document.getElementById("rankMsg").textContent = "ランキングを読み込めなかった…"; });
+  }
+  document.getElementById("rankSubmit").addEventListener("click", function () {
+    if (rankSubmitted) return;
+    var btn = this; btn.disabled = true;
+    var name = document.getElementById("rankName").value.trim().slice(0,16) || "NO NAME";
+    try { localStorage.setItem("shuwa-soda-name", name); } catch (e) {}
+    fetch(RANK_API, { method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ game:"shuwa-soda", name:name, score: Math.round(lastAvg*10) }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){ rankSubmitted = true; renderRank(d.scores);
+        document.getElementById("rankMsg").textContent = "登録したよ！"; })
+      .catch(function(){ btn.disabled = false;
+        document.getElementById("rankMsg").textContent = "登録できなかった…もう一度押してね"; });
+  });
+
   function showResult() {
     state = "result";
     bannerEl.classList.remove("show");
@@ -436,6 +483,11 @@
       }).join(" / ") + "\n#しゅわっとソーダ注ぎ";
     document.getElementById("shareBtn").href =
       "https://x.com/intent/post?text=" + encodeURIComponent(text);
+    lastAvg = avg; rankSubmitted = false;
+    var rsBtn = document.getElementById("rankSubmit"); rsBtn.disabled = false;
+    try { document.getElementById("rankName").value = localStorage.getItem("shuwa-soda-name") || ""; } catch (e) {}
+    document.getElementById("rankMsg").textContent = "";
+    loadRank();
     resultEl.classList.add("show");
     renderChips();
   }
