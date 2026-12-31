@@ -158,7 +158,7 @@
       <div><span class="title" id="titleText">ソーダ注ぎ名人</span></div>
       <ul class="rows" id="rows"></ul>
       <div class="rankBox">
-        <h3>🏆 みんなのランキング TOP10</h3>
+        <h3>🏆 みんなのランキング 全員ランキング</h3>
         <div class="rankRow"><input id="rankName" maxlength="16" placeholder="名前（16文字まで）" autocomplete="nickname"><button id="rankSubmit" type="button">登録</button></div>
         <div id="rankMsg"></div>
         <ol id="rankList"></ol>
@@ -444,7 +444,7 @@
     });
   }
   function loadRank() {
-    fetch(RANK_API + "?game=shuwa-soda&limit=10").then(function(r){return r.json();})
+    fetch(RANK_API + "?game=shuwa-soda&limit=100").then(function(r){return r.json();})
       .then(function(d){ renderRank(d.scores); })
       .catch(function(){ document.getElementById("rankMsg").textContent = "ランキングを読み込めなかった…"; });
   }
@@ -970,5 +970,121 @@
   requestAnimationFrame(frame);
 })();
 </script>
+<!-- maki36 ranking all-players enhancer: 全員分の順位 + 1人1順位(端末ID) -->
+<script>
+(function(){
+  var API='https://maki36-ranking.maiki-kakiuchi210306.workers.dev/scores';
+  var GAME_ID='shuwa-soda';
+  // --- 1人1順位: 端末ローカル匿名ID ---
+  var pid=null;
+  try{
+    pid=localStorage.getItem('maki36_player_id');
+    if(!pid){
+      pid=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():
+        'p-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
+      localStorage.setItem('maki36_player_id',pid);
+    }
+  }catch(e){}
+  function toast(msg){
+    var d=document.createElement('div');
+    d.textContent=msg;
+    d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;background:rgba(20,24,32,.92);color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:700;box-shadow:0 4px 20px rgba(0,0,0,.4);pointer-events:none;max-width:92vw;text-align:center';
+    document.body.appendChild(d);
+    setTimeout(function(){d.remove();},3600);
+  }
+  var origFetch=window.fetch;
+  window.fetch=function(url,opts){
+    try{
+      var u=String(url);
+      if(pid&&u.indexOf(API)===0&&opts&&String(opts.method||'').toUpperCase()==='POST'&&typeof opts.body==='string'){
+        var b=JSON.parse(opts.body);
+        if(b&&!b.player_id){ b.player_id=pid; opts=Object.assign({},opts,{body:JSON.stringify(b)}); }
+        return origFetch(url,opts).then(function(res){
+          try{
+            res.clone().json().then(function(d){
+              if(d&&d.ok&&typeof d.rank==='number'){
+                toast(d.updated===false
+                  ? '自己ベスト '+d.best+' のまま（現在 '+d.rank+'位 / 全'+d.total+'人）'
+                  : '記録更新！ 現在 '+d.rank+'位 / 全'+d.total+'人');
+              }
+            }).catch(function(){});
+          }catch(e){}
+          return res;
+        });
+      }
+    }catch(e){}
+    return origFetch(url,opts);
+  };
+  // --- 全員分の順位（無限スクロール/ページング） ---
+  function findList(){
+    var cands=document.querySelectorAll('ol,ul');
+    var best=null;
+    cands.forEach(function(el){
+      var key=(el.id+' '+el.className).toLowerCase();
+      if(key.indexOf('rank')>=0) best=el;
+    });
+    return best;
+  }
+  function esc(s){return String(s==null?'名無し':s).replace(/[<>&"]/g,'');}
+  function setup(){
+    var list=findList();
+    if(!list||list.dataset.allRankReady) return;
+    list.dataset.allRankReady='1';
+    list.style.maxHeight='340px';
+    list.style.overflowY='auto';
+    list.style.webkitOverflowScrolling='touch';
+    var btn=document.createElement('button');
+    btn.type='button';
+    btn.textContent='全員分の順位を見る';
+    btn.style.cssText='display:block;margin:8px auto;padding:8px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:inherit;font-size:13px;font-weight:700;cursor:pointer';
+    list.parentNode.insertBefore(btn,list.nextSibling);
+    var loading=false;
+    btn.addEventListener('click',function(){
+      if(loading) return; loading=true;
+      btn.textContent='読み込み中…';
+      var all=[],seen={},offset=0;
+      function page(){
+        return origFetch(API+'?game='+encodeURIComponent(GAME_ID)+'&limit=100&offset='+offset)
+          .then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
+          .then(function(d){
+            var rows=(d&&d.scores)||[];
+            var added=0;
+            rows.forEach(function(r){
+              var k=r.name+'|'+r.score+'|'+r.created_at;
+              if(!seen[k]){seen[k]=1;all.push(r);added++;}
+            });
+            var total=(d&&typeof d.total==='number')?d.total:null;
+            // 旧APIはoffset無視で同じ先頭ページを返すため、重複のみなら打ち切る
+            if(rows.length>=100&&added>0&&(total===null||all.length<total)){
+              offset+=100; return page();
+            }
+            return total;
+          });
+      }
+      page().then(function(total){
+        var myName='';
+        var inp=document.querySelector('input[type="text"],input:not([type])');
+        if(inp) myName=(inp.value||'').trim();
+        list.innerHTML=all.map(function(r,i){
+          var mine=myName&&r.name===myName;
+          return '<li'+(mine?' style="font-weight:800;background:rgba(255,209,102,.25);border-radius:8px"':'')+'>'+
+            '<span>'+(i+1)+'位</span> <span>'+esc(r.name)+'</span> <span>'+esc(r.score)+'</span></li>';
+        }).join('')||'<li>まだ記録がありません</li>';
+        btn.textContent='全'+(total!==null?total:all.length)+'人分の順位（'+all.length+'件表示中）';
+        loading=false;
+      }).catch(function(){
+        btn.textContent='読み込めなかった…もう一度';
+        loading=false;
+      });
+    });
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',setup);
+  else setup();
+  // 結果画面が後から生成されるゲーム向けに定期チェック（軽量）
+  var tries=0;
+  var iv=setInterval(function(){ setup(); if(++tries>40) clearInterval(iv); },1500);
+})();
+</script>
+
 </body>
 </html>
